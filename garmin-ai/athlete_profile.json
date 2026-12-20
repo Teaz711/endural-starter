@@ -1,0 +1,5 @@
+{
+  "weight_kg": null,
+  "height_cm": null,
+  "note": "Your body weight and height. Weight scales the Fuel page's carb, protein and water targets (g/kg). Fill these in (or ask Claude to) and update the weight when it changes."
+}

@@ -1,0 +1,10 @@
+# Never commit Garmin session tokens or credentials.
+.garmin_tokens/
+*.token
+__pycache__/
+*.pyc
+.tile_cache/
+
+# Demo athlete (made-up data) and its page
+garmin-ai/demo/
+docs/demo/

@@ -1,0 +1,88 @@
+name: Garmin Sync
+
+on:
+  schedule:
+    # Hourly — the closest this unofficial, non-webhook Garmin API gets to
+    # "sync the moment an activity finishes." Adjust the cadence or move
+    # back to once a day in garmin-ai/README.md.
+    - cron: "0 * * * *"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "How many days back to sync"
+        required: false
+        default: "3"
+      mfa_code:
+        description: "Garmin 2FA/MFA code (only needed if Garmin challenges the login — check your email/Garmin app for the code, then re-run this workflow with it filled in)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: garmin-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # Skipped in the public starter repository itself (it has no Garmin account);
+    # runs normally in your own copy.
+    if: github.repository != 'Teaz711/endural-starter'
+    runs-on: ubuntu-latest
+    env:
+      # Dates follow the athlete's day in Taipei (the runner's clock is UTC),
+      # so a morning run before 08:00 still fetches last night's sleep.
+      TZ: Asia/Taipei
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Restore Garmin session
+        uses: actions/cache@v4
+        with:
+          path: garmin-ai/.garmin_tokens
+          key: garmin-session-${{ github.run_id }}
+          restore-keys: |
+            garmin-session-
+
+      - name: Restore map tile cache
+        uses: actions/cache@v4
+        with:
+          path: garmin-ai/.tile_cache
+          key: osm-tiles-${{ github.run_id }}
+          restore-keys: |
+            osm-tiles-
+
+      - name: Install dependencies
+        run: pip install -r garmin-ai/requirements.txt
+
+      - name: Run Garmin sync (read-only)
+        env:
+          # Official Garmin Personal API key (used first; see garmin_official.py).
+          GARMIN_API_KEY: ${{ secrets.GARMIN_API_KEY }}
+          GARMIN_EMAIL: ${{ secrets.GARMIN_EMAIL }}
+          GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
+          GARMIN_MFA_CODE: ${{ github.event.inputs.mfa_code }}
+        run: |
+          python garmin-ai/sync_garmin.py --days "${{ github.event.inputs.days || '1' }}"
+
+      - name: Build dashboard
+        run: python garmin-ai/build_dashboard.py
+
+      - name: Commit updated data
+        run: |
+          git config user.name "garmin-sync-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add garmin-ai/garmin docs
+          if git diff --cached --quiet; then
+            echo "No new Garmin data."
+          else
+            git commit -m "Sync Garmin data ($(date -u +%Y-%m-%d))"
+            git push origin HEAD:${{ github.ref_name }}
+          fi
